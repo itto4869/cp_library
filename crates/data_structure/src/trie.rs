@@ -122,6 +122,34 @@ impl Trie {
         self.find(prefix).map_or(0, |node| self.nodes[node].count)
     }
 
+    /// Counts strings matching each nonempty prefix of `word`, including duplicates.
+    /// Entry `i` counts matches for the first `i + 1` characters. Missing prefixes
+    /// have count zero, and an empty word produces an empty vector.
+    ///
+    /// Takes O(1 + L log(B + 2)) time for L characters and maximum branching
+    /// factor B, with O(1) extra space besides the L-element result.
+    ///
+    /// # Examples
+    ///
+    /// ```
+    /// use cp_data_structure::trie::Trie;
+    ///
+    /// let mut trie = Trie::new();
+    /// for word in ["app", "apple", "apt"] {
+    ///     trie.insert(word);
+    /// }
+    /// assert_eq!(trie.prefix_counts("apply"), [3, 3, 2, 1, 0]);
+    /// ```
+    pub fn prefix_counts(&self, word: &str) -> Vec<usize> {
+        let mut node = Some(0usize);
+        word.chars()
+            .map(|ch| {
+                node = node.and_then(|i| self.nodes[i].children.get(&ch).copied());
+                node.map_or(0, |i| self.nodes[i].count)
+            })
+            .collect()
+    }
+
     /// Returns whether any stored string starts with `prefix`.
     /// Returns false for all prefixes, including empty, when the trie is empty.
     pub fn starts_with(&self, prefix: &str) -> bool {
@@ -202,10 +230,30 @@ mod tests {
         let mut trie = Trie::new();
         trie.insert(&word);
         assert!(trie.contains(&word));
+        assert_eq!(trie.prefix_counts(&word), vec![1; word.len()]);
         assert_eq!(trie.count_less(&word), 1);
         assert_eq!(trie.count_greater(&word), 1);
         assert!(trie.remove(&word));
         assert!(trie.is_empty());
+    }
+
+    #[test]
+    fn prefix_counts_match_individual_queries() {
+        let mut trie = Trie::new();
+        assert_eq!(trie.prefix_counts("日本語"), [0, 0, 0]);
+        for word in ["", "日本", "日本", "日本語", "日🦀"] {
+            trie.insert(word);
+        }
+        assert!(trie.prefix_counts("").is_empty());
+        let query = "日本語学者";
+        let individual: Vec<_> = query
+            .char_indices()
+            .map(|(i, ch)| trie.prefix_count(&query[..i + ch.len_utf8()]))
+            .collect();
+        assert_eq!(trie.prefix_counts(query), individual);
+        assert_eq!(trie.prefix_counts(query), [4, 3, 1, 0, 0]);
+        assert!(trie.remove("日本語"));
+        assert_eq!(trie.prefix_counts(query), [3, 2, 0, 0, 0]);
     }
 
     #[test]

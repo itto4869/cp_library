@@ -317,6 +317,7 @@ assert_eq!(trie.count("app"), 2);
 assert_eq!(trie.count_less("app"), 2); // 辞書順で "app" 以下
 assert_eq!(trie.count_greater("app"), 3); // 辞書順で "app" 以上
 assert_eq!(trie.prefix_count("ap"), 3);
+assert_eq!(trie.prefix_counts("apply"), [3, 3, 3, 1, 0]);
 assert!(trie.starts_with("ap"));
 assert!(!trie.contains("ap"));
 assert!(trie.remove("app"));
@@ -331,10 +332,13 @@ assert_eq!(trie.count("app"), 1);
 | `count(word)` / `contains(word)` | 完全一致する登録数 / 存在判定 |
 | `count_less(word)` / `count_greater(word)` | 辞書順で指定文字列以下 / 以上の個数。等しい文字列と重複登録を含む |
 | `prefix_count(prefix)` / `starts_with(prefix)` | 接頭辞に一致する登録数 / 存在判定 |
+| `prefix_counts(word)` | 長さ 1 から順に各接頭辞に一致する登録数を `Vec<usize>` で返す。重複を含む |
 | `len()` / `is_empty()` | 重複込みの文字列数 / 空判定 |
 | `clear()` | 全文字列と内部ノードを削除 |
 
 文字列の引数は `&str` です。空の接頭辞はすべての登録文字列に一致し、空の Trie では `starts_with("")` も `false` です。
+
+`prefix_counts` は入力を一度たどり、一致する登録がない接頭辞には 0 を返します。空文字列の結果は空のベクタです。文字数を `L`、最大分岐数を `B` として、時間は `O(1 + L log(B + 2))`、長さ `L` の戻り値を除く追加空間は `O(1)` です。
 
 `count_less` / `count_greater` の比較順序は Rust の `str` の辞書順と同じです。空文字列は最小で、接頭辞はそれを延長した文字列より小さくなります。言語固有の照合や Unicode 正規化は行いません。これらの操作は各経路の分岐を集計するため、時間 `O(1 + L * (B + 1))`、追加空間 `O(1)` です。
 
