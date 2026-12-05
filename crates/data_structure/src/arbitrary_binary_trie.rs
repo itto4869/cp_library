@@ -14,7 +14,11 @@ struct Node {
 /// insertion, removal, lookup and XOR queries take O(L + W) time. Nodes on
 /// deleted paths are retained for reuse. Space is O(1 + D * W), where D is the
 /// number of distinct values ever inserted. `clear` releases nodes and resets W.
-/// All traversals are iterative.
+/// Insertion time is amortized over node allocations. Queries and removal
+/// use O(1) working space, except that XOR uses O(L + W) space. Empty
+/// construction, length and emptiness take O(1) time and space. Clearing
+/// takes O(1) time assuming a constant-time allocation or deallocation,
+/// since nodes have no per-node destructors.
 ///
 /// # Examples
 /// ```

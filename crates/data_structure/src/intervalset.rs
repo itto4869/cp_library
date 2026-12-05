@@ -1,15 +1,18 @@
-use std::collections::BTreeSet;
+use std::collections::BTreeMap;
 
 /// A union of half-open intervals `[l, r)` with ordered endpoints `T` (default: `i64`).
 ///
-/// Intervals are nonempty, disjoint, and nonadjacent, stored in a `BTreeSet`.
+/// Intervals are nonempty, disjoint, and nonadjacent, stored in a `BTreeMap`.
 /// Insertion merges overlapping or adjacent intervals; removal may split them.
 /// Empty intervals are allowed. Methods taking endpoints panic if `l > r`.
 /// No sentinel values or endpoint arithmetic are used.
 ///
 /// With n stored intervals and k affected intervals, insertion and removal take
 /// O((k + 1) log(n + 1)) time. Queries take O(log(n + 1)) time.
-/// Storage is O(n); `len` counts intervals, not covered integers.
+/// These bounds assume constant-time endpoint comparisons and clones. Storage
+/// is O(n). Empty construction, length and emptiness take O(1) time.
+/// Full iteration and clearing take O(n) time. Updates keep O(1) temporary
+/// endpoints regardless of k.
 ///
 /// # Examples
 /// ```
@@ -26,18 +29,18 @@ use std::collections::BTreeSet;
 /// ```
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct IntervalSet<T = i64> {
-    intervals: BTreeSet<(T, T)>,
+    intervals: BTreeMap<T, T>,
 }
 
 impl<T> Default for IntervalSet<T> {
     fn default() -> Self {
         Self {
-            intervals: BTreeSet::new(),
+            intervals: BTreeMap::new(),
         }
     }
 }
 
-impl<T: Copy + Ord> IntervalSet<T> {
+impl<T> IntervalSet<T> {
     pub fn new() -> Self {
         Self::default()
     }
@@ -54,36 +57,34 @@ impl<T: Copy + Ord> IntervalSet<T> {
     pub fn clear(&mut self) {
         self.intervals.clear();
     }
+}
 
+impl<T: Clone + Ord> IntervalSet<T> {
     /// Iterates over intervals in ascending order of their left endpoints.
     pub fn iter(&self) -> impl DoubleEndedIterator<Item = (T, T)> + ExactSizeIterator + '_ {
-        self.intervals.iter().copied()
+        self.intervals.iter().map(|(l, r)| (l.clone(), r.clone()))
     }
 
     /// Returns the interval containing `point`, or `None` when uncovered.
     pub fn interval_containing(&self, point: T) -> Option<(T, T)> {
-        self.predecessor(point).filter(|&(_, r)| point < r)
+        self.predecessor(&point)
+            .filter(|&(_, end)| &point < end)
+            .map(|(start, end)| (start.clone(), end.clone()))
     }
 
-    // Every stored interval has start < end, so (point, point) is a
-    // lower bound for intervals starting at point, without numeric sentinels.
-    fn predecessor(&self, point: T) -> Option<(T, T)> {
-        self.intervals
-            .range((point, point)..)
-            .next()
-            .filter(|&&(start, _)| start == point)
-            .or_else(|| self.intervals.range(..(point, point)).next_back())
-            .copied()
+    fn predecessor(&self, point: &T) -> Option<(&T, &T)> {
+        self.intervals.range(..=point).next_back()
     }
 
     pub fn contains(&self, point: T) -> bool {
-        self.interval_containing(point).is_some()
+        self.predecessor(&point)
+            .is_some_and(|(_, end)| &point < end)
     }
 
     /// Returns whether all of `[l, r)` is covered. Empty intervals return true.
     pub fn contains_range(&self, l: T, r: T) -> bool {
         assert!(l <= r, "interval endpoints must satisfy l <= r");
-        l == r || self.interval_containing(l).is_some_and(|(_, end)| r <= end)
+        l == r || self.predecessor(&l).is_some_and(|(_, end)| &r <= end)
     }
 
     /// Adds `[l, r)`, merging overlapping and adjacent intervals.
@@ -92,21 +93,21 @@ impl<T: Copy + Ord> IntervalSet<T> {
         if l == r {
             return;
         }
-        if let Some((start, end)) = self.predecessor(l) {
-            if end >= l {
-                self.intervals.remove(&(start, end));
+        if let Some((start, end)) = self.predecessor(&l) {
+            if end >= &l {
+                let (start, end) = self.intervals.remove_entry(&start.clone()).unwrap();
                 l = start;
                 r = r.max(end);
             }
         }
-        while let Some((start, end)) = self.intervals.range((l, l)..).next().copied() {
-            if start > r {
+        while let Some((start, _)) = self.intervals.range(&l..).next() {
+            if start > &r {
                 break;
             }
-            self.intervals.remove(&(start, end));
+            let (_, end) = self.intervals.remove_entry(&start.clone()).unwrap();
             r = r.max(end);
         }
-        self.intervals.insert((l, r));
+        self.intervals.insert(l, r);
     }
 
     /// Removes `[l, r)`, retaining any portions outside the removed interval.
@@ -115,23 +116,23 @@ impl<T: Copy + Ord> IntervalSet<T> {
         if l == r {
             return;
         }
-        if let Some((start, end)) = self.interval_containing(l) {
-            self.intervals.remove(&(start, end));
+        if let Some((start, _)) = self.predecessor(&l).filter(|&(_, end)| end > &l) {
+            let (start, end) = self.intervals.remove_entry(&start.clone()).unwrap();
             if start < l {
-                self.intervals.insert((start, l));
+                self.intervals.insert(start, l.clone());
             }
             if end > r {
-                self.intervals.insert((r, end));
+                self.intervals.insert(r, end);
                 return;
             }
         }
-        while let Some((start, end)) = self.intervals.range((l, l)..).next().copied() {
-            if start >= r {
+        while let Some((start, _)) = self.intervals.range(&l..).next() {
+            if start >= &r {
                 break;
             }
-            self.intervals.remove(&(start, end));
+            let (_, end) = self.intervals.remove_entry(&start.clone()).unwrap();
             if end > r {
-                self.intervals.insert((r, end));
+                self.intervals.insert(r, end);
                 break;
             }
         }
@@ -141,6 +142,20 @@ impl<T: Copy + Ord> IntervalSet<T> {
 #[cfg(test)]
 mod tests {
     use super::IntervalSet;
+
+    #[test]
+    fn owned_string_endpoints() {
+        let mut set = IntervalSet::<String>::new();
+        set.insert("a".into(), "d".into());
+        set.insert("d".into(), "z".into());
+        set.remove("c".into(), "t".into());
+        assert!(set.contains_range("a".into(), "c".into()));
+        assert!(!set.contains("c".into()));
+        assert_eq!(
+            set.iter().collect::<Vec<_>>(),
+            [("a".into(), "c".into()), ("t".into(), "z".into())]
+        );
+    }
 
     #[test]
     fn generic_endpoints_without_numeric_bounds() {

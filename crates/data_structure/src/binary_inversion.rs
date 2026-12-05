@@ -51,7 +51,9 @@ fn leaf<T: TryInto<u8>>(value: T) -> Counts {
 ///
 /// An inversion is a pair `i < j` with values 1 and 0, respectively.
 /// Construction takes O(n) time and space. `set` and `query` take O(log n)
-/// time; `len`, `is_empty`, and `all_inversions` take O(1).
+/// time. All queries and updates use O(1) working space. `len`, `is_empty`,
+/// and `all_inversions` take O(1) time. Cloning and conversion cost O(1)
+/// in these bounds.
 ///
 /// ```
 /// use cp_data_structure::binary_inversion::BinaryInversion;
@@ -72,9 +74,9 @@ impl BinaryInversion {
     ///
     /// # Panics
     /// Panics if any value is neither 0 nor 1, or the inversion count overflows.
-    pub fn new<T: Copy + TryInto<u8>>(values: &[T]) -> Self {
+    pub fn new<T: Clone + TryInto<u8>>(values: &[T]) -> Self {
         Self {
-            tree: Segtree::from(values.iter().copied().map(leaf).collect::<Vec<_>>()),
+            tree: Segtree::from(values.iter().cloned().map(leaf).collect::<Vec<_>>()),
             len: values.len(),
         }
     }
@@ -119,6 +121,21 @@ mod tests {
         (0..values.len())
             .map(|i| values[i + 1..].iter().filter(|&&v| values[i] > v).count())
             .sum()
+    }
+
+    #[test]
+    fn clone_only_binary_values() {
+        #[derive(Clone)]
+        struct Bit(bool);
+        impl From<Bit> for u8 {
+            fn from(bit: Bit) -> Self {
+                u8::from(bit.0)
+            }
+        }
+        let mut tree = BinaryInversion::new(&[Bit(true), Bit(false)]);
+        assert_eq!(tree.query(0, 2), 1);
+        tree.set(1, Bit(true));
+        assert_eq!(tree.all_inversions(), 0);
     }
 
     #[test]

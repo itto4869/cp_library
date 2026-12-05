@@ -1,6 +1,9 @@
 /// Returns 4-directional neighbors (up, down, left, right)
 /// within the grid boundaries (H x W).
 ///
+/// Examines a fixed number of offsets in O(1) time and O(1) space, including
+/// the result. A grid with zero height or width has no neighbors.
+///
 /// # Arguments
 /// * `r` - Row index
 /// * `c` - Column index
@@ -24,6 +27,9 @@ pub fn neighbors4(r: usize, c: usize, h: usize, w: usize) -> Vec<(usize, usize)>
 
 /// Returns 8-directional neighbors (horizontal, vertical, diagonal)
 /// within the grid boundaries (H x W).
+///
+/// Examines a fixed number of offsets in O(1) time and O(1) space, including
+/// the result. A grid with zero height or width has no neighbors.
 ///
 /// # Arguments
 /// * `r` - Row index

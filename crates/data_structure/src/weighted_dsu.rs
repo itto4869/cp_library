@@ -1,14 +1,34 @@
 use std::ops::{Add, Neg, Sub};
 
+/// A union-find with additive potentials. `T::default()` must be zero and
+/// weights must form an additive commutative group. All intermediate values
+/// must fit in `T`.
+///
+/// Initialization takes O(n) time and storage. Union by size and path
+/// compression give all other operations O(α(n)) amortized time, with
+/// O(log(n+1)) worst-case stack space, assuming constant-time weight operations.
+///
+/// # Panics
+/// Vertex operations panic for indices outside the initial `0..size`.
+///
+/// # Examples
+///
+/// ```
+/// use cp_data_structure::weighted_dsu::WeightedDsu;
+/// let mut sets = WeightedDsu::new(3);
+/// sets.merge(0, 1, 7i128);
+/// assert_eq!(sets.diff(1, 0), Some(-7));
+/// assert_eq!(sets.diff(0, 2), None);
+/// ```
 #[derive(Clone, Debug)]
 pub struct WeightedDsu<T> {
-    parent_or_size: Vec<i32>,
+    parent_or_size: Vec<isize>,
     diff_weight: Vec<T>,
 }
 
 impl<T> WeightedDsu<T>
 where
-    T: Copy + Default + Add<Output = T> + Sub<Output = T> + Neg<Output = T>,
+    T: Clone + Default + Add<Output = T> + Sub<Output = T> + Neg<Output = T>,
 {
     pub fn new(size: usize) -> Self {
         Self {
@@ -23,21 +43,21 @@ where
         }
         let p = self.parent_or_size[x] as usize;
         let root = self.find(p);
-        self.diff_weight[x] = self.diff_weight[x] + self.diff_weight[p];
-        self.parent_or_size[x] = root as i32;
+        self.diff_weight[x] = self.diff_weight[x].clone() + self.diff_weight[p].clone();
+        self.parent_or_size[x] = root as isize;
         root
     }
 
     pub fn weight(&mut self, x: usize) -> T {
         self.find(x); // Compress path
-        self.diff_weight[x]
+        self.diff_weight[x].clone()
     }
 
     /// Returns the difference `weight(y) - weight(x)` if they are in the same set.
     /// Returns `None` otherwise.
     pub fn diff(&mut self, x: usize, y: usize) -> Option<T> {
         if self.same(x, y) {
-            Some(self.weight(y) - self.weight(x))
+            Some(self.diff_weight[y].clone() - self.diff_weight[x].clone())
         } else {
             None
         }
@@ -57,7 +77,7 @@ where
             return false;
         }
 
-        w = w + self.weight(x) - self.weight(y);
+        w = w + self.diff_weight[x].clone() - self.diff_weight[y].clone();
         x = root_x;
         y = root_y;
 
@@ -67,7 +87,7 @@ where
         }
 
         self.parent_or_size[x] += self.parent_or_size[y];
-        self.parent_or_size[y] = x as i32;
+        self.parent_or_size[y] = x as isize;
         self.diff_weight[y] = w;
 
         true
@@ -94,13 +114,13 @@ mod tests {
         assert_eq!(dsu.diff(0, 1), Some(2));
         assert_eq!(dsu.diff(1, 2), Some(3));
         assert_eq!(dsu.diff(1, 0), Some(-2));
-        
+
         assert_eq!(dsu.same(0, 2), true);
         assert_eq!(dsu.same(0, 3), false);
         assert_eq!(dsu.diff(0, 3), None);
 
         dsu.merge(2, 4, 5); // weight(4) = weight(2) + 5 -> weight(0) + 10
-        // weight(4) was weight(3) + 10, so weight(3) 
+        // weight(4) was weight(3) + 10, so weight(3)
         // = weight(4) - 10 = (weight(0) + 10) - 10 = weight(0)
 
         assert_eq!(dsu.diff(0, 4), Some(10));

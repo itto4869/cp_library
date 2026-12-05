@@ -8,6 +8,11 @@
 //! Lengths and the multiplicative identity 1 must be convertible from `usize`
 //! to `T` (modints reduce them modulo their modulus). Conversion failure panics.
 //!
+//! With constant-time scalar operations and clones, every monoid operation,
+//! mapping, composition and leaf constructor takes O(1) time and space.
+//! An ACL lazy tree takes O(n) build time and storage, O(log(n+1)) time for
+//! range updates and queries, and O(1) time for the whole-tree product.
+//!
 //! Build trees from leaves: `LazySegtree::new(n)` contains monoid identities,
 //! which represent empty segments, not n zero-valued elements.
 //!
@@ -50,7 +55,7 @@ impl<T> SumLen<T> {
 #[derive(Clone, Copy, Debug)]
 pub struct SumMonoid<T = i64>(PhantomData<T>);
 
-impl<T: Copy + Default + Add<Output = T>> Monoid for SumMonoid<T> {
+impl<T: Clone + Default + Add<Output = T>> Monoid for SumMonoid<T> {
     type S = SumLen<T>;
     fn identity() -> Self::S {
         SumLen {
@@ -60,7 +65,7 @@ impl<T: Copy + Default + Add<Output = T>> Monoid for SumMonoid<T> {
     }
     fn binary_operation(a: &Self::S, b: &Self::S) -> Self::S {
         SumLen {
-            sum: a.sum + b.sum,
+            sum: a.sum.clone() + b.sum.clone(),
             len: a.len + b.len,
         }
     }
@@ -72,7 +77,7 @@ pub struct RangeAddSum<T = i64>(PhantomData<T>);
 
 impl<T> MapMonoid for RangeAddSum<T>
 where
-    T: Copy + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>,
+    T: Clone + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>,
 {
     type M = SumMonoid<T>;
     type F = T;
@@ -81,15 +86,16 @@ where
     }
     fn mapping(f: &T, x: &SumLen<T>) -> SumLen<T> {
         SumLen {
-            sum: x.sum
-                + *f * T::try_from(x.len)
-                    .ok()
-                    .expect("length is not representable by the sum type"),
+            sum: x.sum.clone()
+                + f.clone()
+                    * T::try_from(x.len)
+                        .ok()
+                        .expect("length is not representable by the sum type"),
             len: x.len,
         }
     }
     fn composition(f: &T, g: &T) -> T {
-        *f + *g
+        f.clone() + g.clone()
     }
 }
 
@@ -99,7 +105,7 @@ pub struct RangeAssignSum<T = i64>(PhantomData<T>);
 
 impl<T> MapMonoid for RangeAssignSum<T>
 where
-    T: Copy + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>,
+    T: Clone + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>,
 {
     type M = SumMonoid<T>;
     type F = Option<T>;
@@ -109,17 +115,17 @@ where
     fn mapping(f: &Self::F, x: &SumLen<T>) -> SumLen<T> {
         match f {
             Some(value) => SumLen {
-                sum: *value
+                sum: value.clone()
                     * T::try_from(x.len)
                         .ok()
                         .expect("length is not representable by the sum type"),
                 len: x.len,
             },
-            None => *x,
+            None => x.clone(),
         }
     }
     fn composition(f: &Self::F, g: &Self::F) -> Self::F {
-        f.or(*g)
+        f.as_ref().or(g.as_ref()).cloned()
     }
 }
 
@@ -130,7 +136,7 @@ pub struct RangeAffineSum<T = i64>(PhantomData<T>);
 
 impl<T> MapMonoid for RangeAffineSum<T>
 where
-    T: Copy + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>,
+    T: Clone + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>,
 {
     type M = SumMonoid<T>;
     type F = (T, T);
@@ -144,8 +150,8 @@ where
     }
     fn mapping(f: &Self::F, x: &SumLen<T>) -> SumLen<T> {
         SumLen {
-            sum: f.0 * x.sum
-                + f.1
+            sum: f.0.clone() * x.sum.clone()
+                + f.1.clone()
                     * T::try_from(x.len)
                         .ok()
                         .expect("length is not representable by the sum type"),
@@ -153,7 +159,10 @@ where
         }
     }
     fn composition(f: &Self::F, g: &Self::F) -> Self::F {
-        (f.0 * g.0, f.0 * g.1 + f.1)
+        (
+            f.0.clone() * g.0.clone(),
+            f.0.clone() * g.1.clone() + f.1.clone(),
+        )
     }
 }
 
@@ -163,13 +172,13 @@ macro_rules! extrema {
         /// `None` is the empty segment; use `Some(value)` for ordinary leaves.
         #[derive(Clone, Copy, Debug)]
         pub struct $monoid<T = i64>(PhantomData<T>);
-        impl<T: Copy + Ord> Monoid for $monoid<T> {
+        impl<T: Clone + Ord> Monoid for $monoid<T> {
             type S = Option<T>;
             fn identity() -> Self::S { None }
             fn binary_operation(a: &Self::S, b: &Self::S) -> Self::S {
-                match (*a, *b) {
-                    (Some(a), Some(b)) => Some(a.$op(b)),
-                    (a, b) => a.or(b),
+                match (a, b) {
+                    (Some(a), Some(b)) => Some(a.$op(b).clone()),
+                    (a, b) => a.as_ref().or(b.as_ref()).cloned(),
                 }
             }
         }
@@ -178,22 +187,22 @@ macro_rules! extrema {
         /// Requires `T::default()` to be zero and addition to preserve order.
         /// All arithmetic, including composed actions, must stay in range.
         pub struct $add<T = i64>(PhantomData<T>);
-        impl<T: Copy + Ord + Default + Add<Output = T>> MapMonoid for $add<T> {
+        impl<T: Clone + Ord + Default + Add<Output = T>> MapMonoid for $add<T> {
             type M = $monoid<T>;
             type F = T;
             fn identity_map() -> Self::F { T::default() }
-            fn mapping(f: &Self::F, x: &Option<T>) -> Option<T> { x.map(|x| x + *f) }
-            fn composition(f: &Self::F, g: &Self::F) -> Self::F { *f + *g }
+            fn mapping(f: &Self::F, x: &Option<T>) -> Option<T> { x.as_ref().map(|x| x.clone() + f.clone()) }
+            fn composition(f: &Self::F, g: &Self::F) -> Self::F { f.clone() + g.clone() }
         }
         #[doc = concat!("Range assignment with `", stringify!($monoid), "`. `None` is the identity action.")]
         #[derive(Clone, Copy, Debug)]
         pub struct $assign<T = i64>(PhantomData<T>);
-        impl<T: Copy + Ord> MapMonoid for $assign<T> {
+        impl<T: Clone + Ord> MapMonoid for $assign<T> {
             type M = $monoid<T>;
             type F = Option<T>;
             fn identity_map() -> Self::F { None }
-            fn mapping(f: &Self::F, x: &Option<T>) -> Option<T> { x.map(|x| f.unwrap_or(x)) }
-            fn composition(f: &Self::F, g: &Self::F) -> Self::F { f.or(*g) }
+            fn mapping(f: &Self::F, x: &Option<T>) -> Option<T> { x.as_ref().map(|x| f.as_ref().unwrap_or(x).clone()) }
+            fn composition(f: &Self::F, g: &Self::F) -> Self::F { f.as_ref().or(g.as_ref()).cloned() }
         }
     };
 }

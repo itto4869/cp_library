@@ -2,10 +2,18 @@
 
 /// Returns all primes less than or equal to `upper_bound` in ascending order.
 ///
+/// The bound and the primes use the same integer type. Bounds below two
+/// produce an empty vector, including negative signed bounds.
+///
 /// # Complexity
 ///
 /// - Time: `O(upper_bound log log upper_bound)`
 /// - Space: `O(upper_bound)`
+/// - Bounds below two take O(1) time and space.
+///
+/// # Panics
+/// Panics if the input type cannot represent two, if a nonnegative sieve
+/// length exceeds `usize`, or if a prime cannot be converted back to `T`.
 ///
 /// # Examples
 ///
@@ -15,12 +23,23 @@
 /// assert_eq!(enumerate_primes(10), vec![2, 3, 5, 7]);
 /// assert!(enumerate_primes(1).is_empty());
 /// ```
-pub fn enumerate_primes(upper_bound: usize) -> Vec<usize> {
-    if upper_bound < 2 {
+pub fn enumerate_primes<T>(upper_bound: T) -> Vec<T>
+where
+    T: TryInto<usize> + TryFrom<usize> + PartialOrd,
+{
+    let two = T::try_from(2).ok().expect("prime type must represent two");
+    if upper_bound < two {
         return Vec::new();
     }
 
-    let mut is_prime = vec![true; upper_bound + 1];
+    let upper_bound = upper_bound
+        .try_into()
+        .ok()
+        .expect("sieve bound exceeds usize");
+    let len = upper_bound
+        .checked_add(1)
+        .expect("sieve length exceeds usize");
+    let mut is_prime = vec![true; len];
     is_prime[0] = false;
     is_prime[1] = false;
 
@@ -38,6 +57,11 @@ pub fn enumerate_primes(upper_bound: usize) -> Vec<usize> {
         .into_iter()
         .enumerate()
         .filter_map(|(number, prime)| prime.then_some(number))
+        .map(|p| {
+            T::try_from(p)
+                .ok()
+                .expect("prime does not fit the result type")
+        })
         .collect()
 }
 
@@ -58,6 +82,15 @@ mod tests {
         assert_eq!(enumerate_primes(0), vec![]);
         assert_eq!(enumerate_primes(1), vec![]);
         assert_eq!(enumerate_primes(2), vec![2]);
+    }
+
+    #[test]
+    fn preserves_integer_type() {
+        assert_eq!(enumerate_primes(7u8), [2u8, 3, 5, 7]);
+        assert!(enumerate_primes(-5i64).is_empty());
+        assert_eq!(enumerate_primes(3u128), [2u128, 3]);
+        assert!(std::panic::catch_unwind(|| enumerate_primes(usize::MAX)).is_err());
+        assert!(std::panic::catch_unwind(|| enumerate_primes(u128::MAX)).is_err());
     }
 
     #[test]

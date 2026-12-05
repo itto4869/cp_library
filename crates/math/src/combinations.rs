@@ -6,8 +6,10 @@
 /// The modulus must be prime; primality is a caller precondition.
 ///
 /// Construction uses O(n + log(modulo)) modular multiplications and O(n) space.
-/// A query uses O(1) modular multiplications. Each multiplication is O(1) when
-/// its product fits `u128`, otherwise O(log(modulo)) using repeated doubling.
+/// Each query uses O(1) extra space and O(1) modular multiplications. Factorial
+/// and inverse factorial lookups only clone a stored value. Each multiplication
+/// takes O(1) time if its product fits `u128` and O(log(modulo)) otherwise.
+/// These bounds assume constant-time conversions and clones.
 ///
 /// ```
 /// use cp_math::combinations::Combination;
@@ -20,27 +22,36 @@ pub struct Combination<T = u64> {
     modulo: u128,
 }
 
-impl<T: Copy + TryInto<u128> + TryFrom<u128>> Combination<T> {
+impl<T: Clone + TryInto<u128> + TryFrom<u128>> Combination<T> {
     /// Precomputes up to `max_n`. Requires a prime `modulo` and `max_n < modulo`.
     ///
     /// # Panics
     /// Panics if the modulus is not convertible to `u128`, is less than 2,
-    /// `max_n >= modulo`, or a residue cannot be represented by `T`.
+    /// `max_n >= modulo`, the table length exceeds `usize`, or a residue
+    /// cannot be represented by `T`.
     pub fn new(max_n: usize, modulo: T) -> Self {
         let modulo = Self::to_u128(modulo);
         assert!(modulo >= 2, "modulo must be at least 2");
         assert!((max_n as u128) < modulo, "max_n must be less than modulo");
-        let one = Self::from_u128(1);
-        let mut fact = vec![one; max_n + 1];
-        let mut inv_fact = vec![one; max_n + 1];
+        let len = max_n
+            .checked_add(1)
+            .expect("factorial table length exceeds usize");
+        let mut fact = Vec::with_capacity(len);
+        let mut factorial = 1;
+        fact.push(Self::from_u128(factorial));
         for i in 1..=max_n {
-            fact[i] = Self::from_u128(mul_mod(Self::to_u128(fact[i - 1]), i as u128, modulo));
+            factorial = mul_mod(factorial, i as u128, modulo);
+            fact.push(Self::from_u128(factorial));
         }
-        inv_fact[max_n] = Self::from_u128(mod_pow(Self::to_u128(fact[max_n]), modulo - 2, modulo));
+
+        let mut inv_fact = Vec::with_capacity(len);
+        let mut inverse = mod_pow(factorial, modulo - 2, modulo);
+        inv_fact.push(Self::from_u128(inverse));
         for i in (1..=max_n).rev() {
-            inv_fact[i - 1] =
-                Self::from_u128(mul_mod(Self::to_u128(inv_fact[i]), i as u128, modulo));
+            inverse = mul_mod(inverse, i as u128, modulo);
+            inv_fact.push(Self::from_u128(inverse));
         }
+        inv_fact.reverse();
         Self {
             fact,
             inv_fact,
@@ -54,8 +65,8 @@ impl<T: Copy + TryInto<u128> + TryFrom<u128>> Combination<T> {
             return Self::from_u128(0);
         }
         self.multiply(
-            self.fact[n],
-            self.multiply(self.inv_fact[r], self.inv_fact[n - r]),
+            self.fact[n].clone(),
+            self.multiply(self.inv_fact[r].clone(), self.inv_fact[n - r].clone()),
         )
     }
 
@@ -64,7 +75,7 @@ impl<T: Copy + TryInto<u128> + TryFrom<u128>> Combination<T> {
         if r > n {
             return Self::from_u128(0);
         }
-        self.multiply(self.fact[n], self.inv_fact[n - r])
+        self.multiply(self.fact[n].clone(), self.inv_fact[n - r].clone())
     }
 
     /// Returns nHr = (n+r-1)Cr. Defines 0H0 = 1 and 0Hr = 0 for r > 0.
@@ -81,12 +92,12 @@ impl<T: Copy + TryInto<u128> + TryFrom<u128>> Combination<T> {
 
     /// Returns n! modulo the modulus. Panics if n was not precomputed.
     pub fn fact(&self, n: usize) -> T {
-        self.fact[n]
+        self.fact[n].clone()
     }
 
     /// Returns the inverse of n! modulo the modulus. Panics if n was not precomputed.
     pub fn inv_fact(&self, n: usize) -> T {
-        self.inv_fact[n]
+        self.inv_fact[n].clone()
     }
 
     fn multiply(&self, a: T, b: T) -> T {
@@ -164,6 +175,26 @@ mod tests {
             }
             row = next;
         }
+    }
+
+    #[test]
+    fn clone_only_residues() {
+        #[derive(Clone)]
+        struct Residue(u128);
+        impl From<u128> for Residue {
+            fn from(value: u128) -> Self {
+                Self(value)
+            }
+        }
+        impl From<Residue> for u128 {
+            fn from(value: Residue) -> Self {
+                value.0
+            }
+        }
+        let comb = Combination::new(6, Residue(7));
+        assert_eq!(comb.n_c_r(5, 2).0, 3);
+        assert_eq!(comb.n_p_r(5, 2).0, 6);
+        assert_eq!(comb.n_h_r(3, 2).0, 6);
     }
 
     #[test]

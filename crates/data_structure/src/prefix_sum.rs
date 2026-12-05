@@ -10,7 +10,7 @@ use std::ops::Add;
 ///
 /// `T::default()` must be zero. Integer prefix sums and range sums must fit
 /// in `T`; floating-point arithmetic may introduce rounding error.
-/// Takes O(n) time and O(n) space, assuming constant-time arithmetic.
+/// Takes O(n) time and O(n) space, assuming constant-time cloning and arithmetic.
 ///
 /// ```
 /// use cp_data_structure::prefix_sum::prefix_sum;
@@ -22,15 +22,16 @@ use std::ops::Add;
 /// ```
 pub fn prefix_sum<T>(values: &[T]) -> Vec<T>
 where
-    T: Copy + Default + Add<Output = T>,
+    T: Clone + Default + Add<Output = T>,
 {
     let mut prefix = Vec::with_capacity(values.len() + 1);
     let mut total = T::default();
-    prefix.push(total);
-    for &value in values {
-        total = total + value;
+    for value in values {
+        let next = total.clone() + value.clone();
         prefix.push(total);
+        total = next;
     }
+    prefix.push(total);
     prefix
 }
 

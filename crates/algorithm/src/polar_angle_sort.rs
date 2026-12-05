@@ -10,7 +10,8 @@ use std::cmp::Ordering;
 /// Coordinates are converted to `i128` for exact integer comparisons, without
 /// floating-point arithmetic. All `i64` coordinates are supported, as are
 /// other integer types when conversion and cross-product terms fit `i128`.
-/// Time: O(n log n); additional space including the result: O(n).
+/// Assuming constant-time cloning and conversion, time is O(n log n)
+/// and additional space including the result is O(n).
 ///
 /// # Panics
 /// Panics if a coordinate cannot be converted to `i128`, or a multiplication
@@ -23,16 +24,16 @@ use std::cmp::Ordering;
 /// let points = vec![(0, -1), (-1, 0), (0, 1), (1, 0)];
 /// assert_eq!(polar_angle_sort(&points), vec![(1, 0), (0, 1), (-1, 0), (0, -1)]);
 /// ```
-pub fn polar_angle_sort<T: Copy + TryInto<i128>>(points: &[(T, T)]) -> Vec<(T, T)> {
+pub fn polar_angle_sort<T: Clone + TryInto<i128>>(points: &[(T, T)]) -> Vec<(T, T)> {
     let mut points: Vec<_> = points
         .iter()
-        .map(|&(x, y)| {
+        .map(|point| {
             let convert = |value: T| value.try_into().ok().expect("coordinate does not fit i128");
-            ((x, y), (convert(x), convert(y)))
+            (point, (convert(point.0.clone()), convert(point.1.clone())))
         })
         .collect();
     points.sort_by(|a, b| compare_angle(a.1, b.1));
-    points.into_iter().map(|(point, _)| point).collect()
+    points.into_iter().map(|(point, _)| point.clone()).collect()
 }
 
 fn compare_angle(a: (i128, i128), b: (i128, i128)) -> Ordering {
@@ -56,6 +57,25 @@ fn compare_angle(a: (i128, i128), b: (i128, i128)) -> Ordering {
 #[cfg(test)]
 mod tests {
     use super::polar_angle_sort;
+
+    #[test]
+    fn clone_only_coordinates() {
+        #[derive(Clone, Debug, PartialEq)]
+        struct Coordinate(i64);
+        impl From<Coordinate> for i128 {
+            fn from(value: Coordinate) -> Self {
+                value.0.into()
+            }
+        }
+        let points = [
+            (Coordinate(0), Coordinate(2)),
+            (Coordinate(3), Coordinate(0)),
+        ];
+        assert_eq!(
+            polar_angle_sort(&points),
+            [points[1].clone(), points[0].clone()]
+        );
+    }
 
     #[test]
     fn axes_quadrants_origins_and_stable_ties() {

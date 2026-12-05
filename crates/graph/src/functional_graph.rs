@@ -1,6 +1,9 @@
 /// A directed graph in which every vertex has exactly one outgoing edge.
 ///
-/// Vertex indices are zero-based. An empty graph is allowed.
+/// Vertex indices are zero-based. An empty graph is allowed. Construction
+/// validates n destinations in O(n) time with O(1) additional space and
+/// retains the input vector. `next`, `len` and `is_empty` take O(1) time and
+/// space. Enumerating all cycles takes O(n) time and additional space.
 #[derive(Clone, Debug)]
 pub struct FunctionalGraph {
     next: Vec<usize>,

@@ -1,5 +1,12 @@
 /// Returns the length of the longest increasing subsequence of the given sequence.
-/// The subsequence is strictly increasing.
+/// The subsequence is strictly increasing. Empty input returns zero.
+/// For n elements and LIS length k, this uses O(n log(k+1)) comparisons and
+/// O(k) additional space.
+///
+/// ```
+/// use cp_algorithm::lis;
+/// assert_eq!(lis(&["a", "a", "c"]), 2);
+/// ```
 pub fn lis<T: Ord>(seq: &[T]) -> usize {
     let mut dp: Vec<&T> = Vec::new();
     for x in seq {

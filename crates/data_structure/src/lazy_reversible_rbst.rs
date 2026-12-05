@@ -332,7 +332,14 @@ impl Random {
 /// range operations, [`split_off`](Self::split_off), and
 /// [`append`](Self::append) take expected `O(log n)` time. Construction and
 /// conversion to a vector take `O(n)` time. The expected bounds assume the
-/// pseudorandom stream is independent of the operations performed.
+/// pseudorandom stream is independent of the operations performed. For
+/// `append`, n counts elements in both trees. Empty construction, length,
+/// emptiness, the whole product and whole reversal take O(1) time and space.
+/// Extending by m repeated pushes takes expected O(m log(n+m+1)) time.
+/// The tree stores O(n) nodes. Recursive operations use O(h) stack for tree
+/// height h (expected O(log(n+1)), worst case O(n)). Building, cloning and
+/// converting to a vector use O(n) space including the result. Clearing or
+/// cloning takes O(n) time assuming constant-time drops.
 pub struct LazyReversibleRbst<S>
 where
     S: LazyReversibleRbstSpec,

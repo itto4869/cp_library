@@ -7,9 +7,21 @@
 /// so it is also suitable for numbers whose prime factors are much larger than
 /// a trial-division limit.
 ///
+/// Input and prime factors have the same integer type. One yields no factors.
+/// The deterministic primality test covers values through `u64::MAX`.
+///
+/// For k prime factors counted with multiplicity, sorting takes O(k log(k+1)).
+/// A primality test takes O(log n) modular operations. If the rho searches
+/// take R polynomial evaluations in total, the whole factorization uses
+/// O((k + R + 1) log(n+1) + k log(k+1)) word operations, including GCDs.
+/// R depends on the factors and the retries. Under the random-map heuristic,
+/// a split with smallest prime factor p typically takes O(√p) evaluations
+/// (O(n^(1/4)) for a balanced semiprime). Additional space is O(1 + k).
+///
 /// # Panics
 ///
-/// Panics if `n` is zero, because zero has no prime factorization.
+/// Panics for zero, values outside the `u64` range, or a factor that
+/// cannot be converted back to the input type.
 ///
 /// # Examples
 ///
@@ -19,7 +31,11 @@
 /// assert_eq!(prime_factorize(360), vec![(2, 3), (3, 2), (5, 1)]);
 /// assert!(prime_factorize(1).is_empty());
 /// ```
-pub fn prime_factorize(n: u64) -> Vec<(u64, u32)> {
+pub fn prime_factorize<T>(n: T) -> Vec<(T, u32)>
+where
+    T: TryInto<u64> + TryFrom<u64>,
+{
+    let n = n.try_into().ok().expect("input must fit u64");
     assert!(n > 0, "zero has no prime factorization");
 
     let mut factors = Vec::new();
@@ -27,14 +43,12 @@ pub fn prime_factorize(n: u64) -> Vec<(u64, u32)> {
     factors.sort_unstable();
 
     let mut result = Vec::new();
-    for factor in factors {
-        if let Some((last_factor, exponent)) = result.last_mut() {
-            if *last_factor == factor {
-                *exponent += 1;
-                continue;
-            }
-        }
-        result.push((factor, 1));
+    for group in factors.chunk_by(|a, b| a == b) {
+        let prime = T::try_from(group[0])
+            .ok()
+            .expect("prime does not fit the result type");
+        // A positive u64 has at most 63 prime factors counted with multiplicity.
+        result.push((prime, group.len() as u32));
     }
     result
 }
@@ -210,9 +224,17 @@ mod tests {
     }
 
     #[test]
+    fn preserves_integer_type_and_checks_range() {
+        assert_eq!(prime_factorize(72u8), [(2u8, 3), (3, 2)]);
+        assert_eq!(prime_factorize(97i128), [(97i128, 1)]);
+        assert!(std::panic::catch_unwind(|| prime_factorize(-1i64)).is_err());
+        assert!(std::panic::catch_unwind(|| prime_factorize(u64::MAX as u128 + 1)).is_err());
+    }
+
+    #[test]
     fn factorizes_large_prime() {
         assert_eq!(
-            prime_factorize(18_446_744_073_709_551_557),
+            prime_factorize(18_446_744_073_709_551_557u64),
             vec![(18_446_744_073_709_551_557, 1)]
         );
     }

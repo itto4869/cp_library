@@ -7,7 +7,7 @@ use std::collections::BinaryHeap;
 /// infinity sentinel. Addition of nonnegative costs must preserve order and
 /// saturate at `MAX`. Primitive signed and unsigned integers are supported;
 /// negative edge costs are rejected by `dijkstra`.
-pub trait DijkstraCost: Copy + Ord {
+pub trait DijkstraCost: Clone + Ord {
     const ZERO: Self;
     const MAX: Self;
     fn saturating_add(self, other: Self) -> Self;
@@ -35,7 +35,8 @@ impl_cost!(
 /// Unreachable vertices and distances at least `T::MAX` are represented by
 /// `T::MAX`. Addition saturates rather than overflowing.
 ///
-/// Time: O(V + E log(E + 1)); space: O(V + E).
+/// With constant-time cost operations and clones, time is O(V + E log(E + 1))
+/// and additional space is O(V + E).
 ///
 /// # Panics
 /// Panics if `start` or any edge destination is outside `0..graph.len()`,
@@ -52,9 +53,9 @@ pub fn dijkstra<T: DijkstraCost>(graph: &[Vec<(usize, T)>], start: usize) -> Vec
     let n = graph.len();
     assert!(start < n, "start vertex is out of bounds");
     for edges in graph {
-        for &(to, cost) in edges {
-            assert!(to < n, "edge destination is out of bounds");
-            assert!(cost >= T::ZERO, "edge cost must be nonnegative");
+        for (to, cost) in edges {
+            assert!(*to < n, "edge destination is out of bounds");
+            assert!(*cost >= T::ZERO, "edge cost must be nonnegative");
         }
     }
 
@@ -67,11 +68,11 @@ pub fn dijkstra<T: DijkstraCost>(graph: &[Vec<(usize, T)>], start: usize) -> Vec
         if distance != distances[vertex] {
             continue;
         }
-        for &(to, cost) in &graph[vertex] {
-            let next_distance = distance.saturating_add(cost);
-            if next_distance < distances[to] {
-                distances[to] = next_distance;
-                queue.push(Reverse((next_distance, to)));
+        for (to, cost) in &graph[vertex] {
+            let next_distance = distance.clone().saturating_add(cost.clone());
+            if next_distance < distances[*to] {
+                distances[*to] = next_distance.clone();
+                queue.push(Reverse((next_distance, *to)));
             }
         }
     }
@@ -81,6 +82,21 @@ pub fn dijkstra<T: DijkstraCost>(graph: &[Vec<(usize, T)>], start: usize) -> Vec
 #[cfg(test)]
 mod tests {
     use super::dijkstra;
+
+    #[test]
+    fn clone_only_costs() {
+        #[derive(Clone, Debug, Eq, Ord, PartialEq, PartialOrd)]
+        struct Cost(u8);
+        impl super::DijkstraCost for Cost {
+            const ZERO: Self = Self(0);
+            const MAX: Self = Self(u8::MAX);
+            fn saturating_add(self, other: Self) -> Self {
+                Self(self.0.saturating_add(other.0))
+            }
+        }
+        let graph = [vec![(1, Cost(250))], vec![(2, Cost(10))], vec![]];
+        assert_eq!(dijkstra(&graph, 0), [Cost(0), Cost(250), Cost(255)]);
+    }
 
     #[test]
     fn shortest_paths_with_repeated_updates() {

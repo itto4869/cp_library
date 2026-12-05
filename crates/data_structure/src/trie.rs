@@ -1,39 +1,111 @@
+use std::borrow::Borrow;
 use std::collections::BTreeMap;
+use std::fmt;
 
-#[derive(Clone, Debug, Default)]
-struct Node {
-    children: BTreeMap<char, usize>,
+/// An ordered sequence of symbols used as a trie key. Iterating it twice
+/// must produce the same symbols in the same order. The supplied implementations
+/// iterate in O(L) time with O(1) working space for L symbols.
+pub trait TrieKey {
+    type Symbol: Ord + Clone;
+
+    /// Yields the symbols of this key from first to last.
+    fn symbols(&self) -> impl Iterator<Item = impl Borrow<Self::Symbol>>;
+}
+
+impl TrieKey for str {
+    type Symbol = char;
+    fn symbols(&self) -> impl Iterator<Item = impl Borrow<char>> {
+        self.chars()
+    }
+}
+
+impl<T: Ord + Clone> TrieKey for [T] {
+    type Symbol = T;
+    fn symbols(&self) -> impl Iterator<Item = impl Borrow<T>> {
+        self.iter()
+    }
+}
+
+#[derive(Clone, Debug)]
+struct Node<T> {
+    children: BTreeMap<T, usize>,
     count: usize,
     terminal_count: usize,
 }
 
-/// A multiset of UTF-8 strings, indexed by Unicode scalar values (`char`).
-///
-/// Empty strings and duplicates are supported. No Unicode normalization is
-/// performed. String operations take O(L log(B + 1)) time, except `count_less`
-/// and `count_greater`, which take O(1 + L * (B + 1)) time, where L is the
-/// number of characters and B the maximum branching factor. Deleted nodes
-/// remain available for reuse; space is proportional to the distinct prefixes
-/// ever inserted. `clear` releases all nodes. Traversal and deletion are iterative.
-#[derive(Clone, Debug)]
-pub struct Trie {
-    nodes: Vec<Node>,
+impl<T> Default for Node<T> {
+    fn default() -> Self {
+        Self {
+            children: BTreeMap::new(),
+            count: 0,
+            terminal_count: 0,
+        }
+    }
 }
 
-impl Default for Trie {
+/// A multiset of UTF-8 strings, indexed by Unicode scalar values without normalization.
+/// See [`SequenceTrie`] for operations and complexity.
+pub type Trie = SequenceTrie<str>;
+
+/// A multiset of sequences ordered lexicographically by their symbols.
+/// With `K = str` (the [`Trie`] alias) each symbol is a Unicode scalar.
+/// With `K = [T]` the symbols are elements of a slice. Only insertion of
+/// a new edge needs to clone its symbol during an update. Empty keys and
+/// duplicates are supported.
+///
+/// With constant-time symbol access, comparison and cloning, lookup, insertion
+/// and removal take O(1 + L log(B + 2)) time. Inclusive rank queries take
+/// O(1 + L * (B + 1)) time, where L is the
+/// number of symbols and B the maximum branching factor. Deleted nodes
+/// remain available for reuse; space is proportional to the distinct prefixes
+/// ever inserted. Insertion time is amortized over node allocations. Queries
+/// and deletion use O(1) working space excluding results. Empty construction,
+/// length and emptiness take O(1) time. Clearing visits all retained nodes and
+/// edges in linear time. Traversal and deletion are iterative.
+///
+/// ```
+/// use cp_data_structure::trie::SequenceTrie;
+/// let mut trie = SequenceTrie::<[u16]>::new();
+/// trie.insert(&[2, 500]);
+/// trie.insert(&[2, 700]);
+/// assert_eq!(trie.prefix_count(&[2]), 2);
+/// assert_eq!(trie.count_less(&[2, 600]), 1);
+/// ```
+pub struct SequenceTrie<K: TrieKey + ?Sized> {
+    nodes: Vec<Node<K::Symbol>>,
+}
+
+impl<K: TrieKey + ?Sized> Clone for SequenceTrie<K> {
+    fn clone(&self) -> Self {
+        Self {
+            nodes: self.nodes.clone(),
+        }
+    }
+}
+
+impl<K: TrieKey + ?Sized> fmt::Debug for SequenceTrie<K>
+where
+    K::Symbol: fmt::Debug,
+{
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Trie").field("nodes", &self.nodes).finish()
+    }
+}
+
+impl<K: TrieKey + ?Sized> Default for SequenceTrie<K> {
     fn default() -> Self {
         Self::new()
     }
 }
 
-impl Trie {
+impl<K: TrieKey + ?Sized> SequenceTrie<K> {
     pub fn new() -> Self {
         Self {
             nodes: vec![Node::default()],
         }
     }
 
-    /// Returns the number of strings, including duplicates, in O(1) time.
+    /// Returns the number of keys, including duplicates, in O(1) time.
     pub fn len(&self) -> usize {
         self.nodes[0].count
     }
@@ -46,16 +118,17 @@ impl Trie {
         *self = Self::new();
     }
 
-    pub fn insert(&mut self, word: &str) {
+    pub fn insert(&mut self, word: &K) {
         let mut node = 0;
         self.nodes[node].count += 1;
-        for ch in word.chars() {
-            let child = match self.nodes[node].children.get(&ch) {
+        for symbol in word.symbols() {
+            let symbol = symbol.borrow();
+            let child = match self.nodes[node].children.get(symbol) {
                 Some(&child) => child,
                 None => {
                     let child = self.nodes.len();
                     self.nodes.push(Node::default());
-                    self.nodes[node].children.insert(ch, child);
+                    self.nodes[node].children.insert(symbol.clone(), child);
                     child
                 }
             };
@@ -65,50 +138,52 @@ impl Trie {
         self.nodes[node].terminal_count += 1;
     }
 
-    fn find(&self, text: &str) -> Option<usize> {
+    fn find(&self, text: &K) -> Option<usize> {
         let mut node = 0;
-        for ch in text.chars() {
-            node = *self.nodes[node].children.get(&ch)?;
+        for symbol in text.symbols() {
+            let symbol = symbol.borrow();
+            node = *self.nodes[node].children.get(symbol)?;
         }
         Some(node)
     }
 
     /// Returns the number of exact matches.
-    pub fn count(&self, word: &str) -> usize {
+    pub fn count(&self, word: &K) -> usize {
         self.find(word)
             .map_or(0, |node| self.nodes[node].terminal_count)
     }
 
-    pub fn contains(&self, word: &str) -> bool {
+    pub fn contains(&self, word: &K) -> bool {
         self.count(word) > 0
     }
 
-    /// Counts strings lexicographically less than or equal to `word`.
-    /// Includes duplicates. Order matches Rust's `str` ordering (no locale or
-    /// normalization rules). Takes O(1 + L * (B + 1)) time and O(1) extra space.
-    pub fn count_less(&self, word: &str) -> usize {
+    /// Counts keys lexicographically less than or equal to `word`.
+    /// Includes duplicates and uses the symbols' `Ord` implementation.
+    /// Takes O(1 + L * (B + 1)) time and O(1) extra space.
+    pub fn count_less(&self, word: &K) -> usize {
         let (less, equal) = self.count_before_and_equal(word);
         less + equal
     }
 
-    /// Counts strings lexicographically greater than or equal to `word`.
-    /// Includes duplicates. Order matches Rust's `str` ordering (no locale or
-    /// normalization rules). Takes O(1 + L * (B + 1)) time and O(1) extra space.
-    pub fn count_greater(&self, word: &str) -> usize {
+    /// Counts keys lexicographically greater than or equal to `word`.
+    /// Includes duplicates and uses the symbols' `Ord` implementation.
+    /// Takes O(1 + L * (B + 1)) time and O(1) extra space.
+    pub fn count_greater(&self, word: &K) -> usize {
         let (less, _) = self.count_before_and_equal(word);
         self.len() - less
     }
 
-    fn count_before_and_equal(&self, word: &str) -> (usize, usize) {
+    fn count_before_and_equal(&self, word: &K) -> (usize, usize) {
         let mut node = 0;
         let mut less = 0;
-        for ch in word.chars() {
-            // A proper prefix and all smaller next characters precede word.
+        for symbol in word.symbols() {
+            let symbol = symbol.borrow();
+            // A proper prefix and all smaller next symbols precede word.
             less += self.nodes[node].terminal_count;
-            for (_, &child) in self.nodes[node].children.range(..ch) {
+            for (_, &child) in self.nodes[node].children.range(..symbol) {
                 less += self.nodes[child].count;
             }
-            match self.nodes[node].children.get(&ch) {
+            match self.nodes[node].children.get(symbol) {
                 Some(&child) => node = child,
                 None => return (less, 0),
             }
@@ -116,17 +191,17 @@ impl Trie {
         (less, self.nodes[node].terminal_count)
     }
 
-    /// Counts strings beginning with `prefix`, including duplicates.
-    /// An empty prefix matches every stored string.
-    pub fn prefix_count(&self, prefix: &str) -> usize {
+    /// Counts keys beginning with `prefix`, including duplicates.
+    /// An empty prefix matches every stored key.
+    pub fn prefix_count(&self, prefix: &K) -> usize {
         self.find(prefix).map_or(0, |node| self.nodes[node].count)
     }
 
-    /// Counts strings matching each nonempty prefix of `word`, including duplicates.
-    /// Entry `i` counts matches for the first `i + 1` characters. Missing prefixes
+    /// Counts keys matching each nonempty prefix of `word`, including duplicates.
+    /// Entry `i` counts matches for the first `i + 1` symbols. Missing prefixes
     /// have count zero, and an empty word produces an empty vector.
     ///
-    /// Takes O(1 + L log(B + 2)) time for L characters and maximum branching
+    /// Takes O(1 + L log(B + 2)) time for L symbols and maximum branching
     /// factor B, with O(1) extra space besides the L-element result.
     ///
     /// # Examples
@@ -140,31 +215,32 @@ impl Trie {
     /// }
     /// assert_eq!(trie.prefix_counts("apply"), [3, 3, 2, 1, 0]);
     /// ```
-    pub fn prefix_counts(&self, word: &str) -> Vec<usize> {
+    pub fn prefix_counts(&self, word: &K) -> Vec<usize> {
         let mut node = Some(0usize);
-        word.chars()
-            .map(|ch| {
-                node = node.and_then(|i| self.nodes[i].children.get(&ch).copied());
+        word.symbols()
+            .map(|symbol| {
+                node = node.and_then(|i| self.nodes[i].children.get(symbol.borrow()).copied());
                 node.map_or(0, |i| self.nodes[i].count)
             })
             .collect()
     }
 
-    /// Returns whether any stored string starts with `prefix`.
+    /// Returns whether any stored key starts with `prefix`.
     /// Returns false for all prefixes, including empty, when the trie is empty.
-    pub fn starts_with(&self, prefix: &str) -> bool {
+    pub fn starts_with(&self, prefix: &K) -> bool {
         self.prefix_count(prefix) > 0
     }
 
     /// Removes one exact occurrence, returning whether it was present.
-    pub fn remove(&mut self, word: &str) -> bool {
+    pub fn remove(&mut self, word: &K) -> bool {
         if !self.contains(word) {
             return false;
         }
         let mut node = 0;
         self.nodes[node].count -= 1;
-        for ch in word.chars() {
-            node = self.nodes[node].children[&ch];
+        for symbol in word.symbols() {
+            let symbol = symbol.borrow();
+            node = self.nodes[node].children[symbol];
             self.nodes[node].count -= 1;
         }
         self.nodes[node].terminal_count -= 1;
@@ -174,7 +250,32 @@ impl Trie {
 
 #[cfg(test)]
 mod tests {
-    use super::Trie;
+    use super::{SequenceTrie, Trie};
+
+    #[test]
+    fn slice_keys_follow_slice_order_after_updates() {
+        let mut trie = SequenceTrie::<[String]>::new();
+        let keys = [
+            vec![],
+            vec!["a".to_owned()],
+            vec!["a".to_owned(), "b".to_owned()],
+        ];
+        for key in &keys {
+            trie.insert(key);
+        }
+        trie.insert(&keys[1]);
+        assert_eq!(trie.prefix_counts(&keys[2]), [3, 1]);
+        assert_eq!(trie.count_less(&keys[1]), 3);
+        assert_eq!(trie.count_greater(&keys[1]), 3);
+        let mut copy = trie.clone();
+        assert!(copy.remove(&keys[1]));
+        assert_eq!(copy.count(&keys[1]), 1);
+        assert_eq!(trie.count(&keys[1]), 2);
+        assert!(!copy.remove(&["b".to_owned()]));
+        copy.clear();
+        copy.insert(&keys[0]);
+        assert_eq!(copy.count(&[]), 1);
+    }
 
     #[test]
     fn shared_prefixes_duplicates_and_deletion() {

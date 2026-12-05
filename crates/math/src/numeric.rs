@@ -1,4 +1,9 @@
-/// GCD (Greatest Common Divisor) and LCM (Least Common Multiple) trait.
+/// Greatest common divisor and least common multiple.
+///
+/// The provided integer implementations use Euclid's algorithm. Both methods
+/// take O(1 + log(1 + min(|a|, |b|))) time and O(1) additional space under
+/// constant-time integer arithmetic. Signed remainders retain Rust's sign
+/// convention. Intermediate divisions, remainders and products must fit.
 pub trait GCD {
     /// Calculates the Greatest Common Divisor of two numbers.
     fn gcd(self, other: Self) -> Self;
@@ -33,14 +38,18 @@ macro_rules! impl_gcd {
     };
 }
 
-impl_gcd!(u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize);
+impl_gcd!(
+    u8, u16, u32, u64, u128, usize, i8, i16, i32, i64, i128, isize
+);
 
-/// Calculates the Greatest Common Divisor of two numbers.
+/// Calculates the Greatest Common Divisor using [`GCD`]. For primitive
+/// integers this takes O(1 + log(1 + min(|a|, |b|))) time and O(1) space.
 pub fn gcd<T: GCD>(a: T, b: T) -> T {
     a.gcd(b)
 }
 
-/// Calculates the Least Common Multiple of two numbers.
+/// Calculates the Least Common Multiple using [`GCD`]. For primitive
+/// integers this takes O(1 + log(1 + min(|a|, |b|))) time and O(1) space.
 pub fn lcm<T: GCD>(a: T, b: T) -> T {
     a.lcm(b)
 }

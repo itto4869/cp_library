@@ -61,6 +61,8 @@ cargo test -p cp_graph
 
 各クレートの `src/lib.rs` から従来のジャンル内の API を公開します。バージョン・edition・最低 Rust バージョン・ライセンスはルートの `[workspace.package]` で共通管理しています。
 
+以下の計算量では、特に記載がない限り、要素の比較・演算・型変換・複製を定数時間、要素 1 個を定数空間として数えます。入力の参照先を除き、戻り値と構築したデータ構造は空間に含めます。
+
 ## Algorithm
 
 ### polar_angle_sort
@@ -74,7 +76,7 @@ let points = vec![(0, -1), (-1, 0), (0, 1), (1, 0)];
 assert_eq!(polar_angle_sort(&points), vec![(1, 0), (0, 1), (-1, 0), (0, -1)]);
 ```
 
-- 引数は `&[(T, T)]`（`T: Copy + TryInto<i128>`）。入力を変更・消費しません。空入力も扱えます。
+- 引数は `&[(T, T)]`（`T: Clone + TryInto<i128>`）。入力を変更・消費しません。空入力も扱えます。
 - 原点 `(0, 0)` は先頭に置きます。同じ方向の点は距離によらず入力順を保ち、重複も残します。
 - 浮動小数点を使わず、半平面と外積の積の項を比較します。`i64` 全域に対応し、`i32`・`usize`・`i128` なども使えます。
 - 座標の `i128` への変換、または比較時の積が `i128` に収まらない場合は panic します。
@@ -106,7 +108,7 @@ assert_eq!(lis(&a), 4);
 ```
 
 - パス: `cp_algorithm::lis`
-- 計算量: `O(n log n)`
+- 要素数を `n`、LIS の長さを `k` とすると、時間は `O(n log(k + 1))`、追加空間は `O(k)` です。空入力では 0 を返します。
 
 ## Data Structure
 
@@ -126,7 +128,7 @@ assert_eq!(sums[3] - sums[1], 3); // 半開区間 [1, 3) の和
 - `prefix_sum(values: &[T]) -> Vec<T>`: 入力を借用し、消費・変更しません。`Vec`・配列・部分スライスを参照で渡せます。入力の長さが `n` の場合、戻り値の長さは `n + 1` です。
 - `sums[i]` は先頭 `i` 要素の和。空配列に対しては `[0]` を返します。
 - `[l, r)` の和は `sums[r] - sums[l]` で取得します（`0 <= l <= r <= n`）。
-- `T: Copy + Default + Add<Output = T>` で、`Default` が 0 を表す型を使います。`usize`・`i64`・`i128`・ACL の modint などに対応します。
+- `T: Clone + Default + Add<Output = T>` で、`Default` が 0 を表す型を使います。`usize`・`i64`・`i128`・ACL の modint などに対応します。
 - 整数では累積和・区間和が型の範囲内に収まるようにしてください。浮動小数点数では丸め誤差が生じます。
 - 前計算は時間・空間 `O(n)`、累積和の差による区間和取得は `O(1)`（数値演算を定数時間とする）。
 
@@ -147,7 +149,7 @@ assert_eq!(tree.all_inversions(), 3);
 
 | API | 説明 |
 | --- | --- |
-| `new<T: Copy + TryInto<u8>>(values: &[T])` | 0 と 1 の配列から構築。空配列も可 |
+| `new<T: Clone + TryInto<u8>>(values: &[T])` | 0 と 1 の配列から構築。空配列も可 |
 | `set(index, value)` | 指定位置を 0 または 1 に代入 |
 | `query(l, r)` | `[l, r)` 内の転倒数。空区間は 0 |
 | `all_inversions()` | 配列全体の転倒数 |
@@ -155,7 +157,7 @@ assert_eq!(tree.all_inversions(), 3);
 
 入力は `u8` 固定ではなく、`usize`・`i64` などの整数型を使用できます。`set` も `T: TryInto<u8>` の値を受け取ります。空配列は `BinaryInversion::new::<usize>(&[])` のように型を指定してください。構築・更新時に転倒数が `usize::MAX` を超える場合は panic します。更新中に桁あふれした場合、その構造体は以後使用しないでください。
 
-0・1 以外の値、範囲外の添字、`l <= r <= len()` を満たさない区間は panic します。内部では各区間の 0 の個数・1 の個数・転倒数を保持するセグメント木を使い、左右の結合時に「左の 1 の個数 × 右の 0 の個数」を加算します。構築は時間・空間 `O(n)`、更新・区間取得は `O(log n)`、全体の転倒数・配列長・空判定は `O(1)` です。
+0・1 以外の値、範囲外の添字、`l <= r <= len()` を満たさない区間は panic します。内部では各区間の 0 の個数・1 の個数・転倒数を保持するセグメント木を使い、左右の結合時に「左の 1 の個数 × 右の 0 の個数」を加算します。構築は時間・空間 `O(n)`、更新・区間取得は `O(log n)`、全体の転倒数・配列長・空判定は `O(1)` です。構築後の各操作の追加空間は `O(1)` です。
 
 ### 遅延セグメント木用 MapMonoid
 
@@ -198,17 +200,17 @@ assert_eq!(affine.all_prod().sum.val(), 21);
 ```
 
 - `SumLen::new(value)` は和が `value`、長さが 1 の葉を作ります。集約結果は公開フィールド `sum` / `len` から取得できます。空区間の単位元は和 0・長さ 0 です。
-- 最小値・最大値も型引数 `T`（既定値 `i64`）を指定でき、`i128`・`usize` などが使えます。代入は `T: Copy + Ord`、加算はさらに `Default + Add<Output = T>` が必要です。加算では `T::default()` が 0 で、加算が大小関係を保つ必要があります。整数の桁あふれを起こさない範囲で使ってください。
+- 最小値・最大値も型引数 `T`（既定値 `i64`）を指定でき、`i128`・`usize` などが使えます。代入は `T: Clone + Ord`、加算はさらに `Default + Add<Output = T>` が必要です。加算では `T::default()` が 0 で、加算が大小関係を保つ必要があります。整数の桁あふれを起こさない範囲で使ってください。
 - 最小値・最大値の葉は `Some(value)`、空区間は `None` です。空区間に作用しても `None` を保ちます。
 - 代入作用の `None` は何もしない操作です。0 を代入するときは `Some(0)` を使います。
 - **`LazySegtree::new(n)` は空区間の単位元で初期化されます。** 値 0 の配列を作る場合も `vec![SumLen::new(0); n]` や `vec![Some(0); n]` から構築してください。
 - `composition(f, g)` は `g` の後に `f` を適用します。アフィン作用では `(a_f*a_g, a_f*b_g+b_f)` です。
-- 和の型 `T` は `Copy + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>` を満たす半環を想定します。`Default` は 0、`usize` から変換した 1 は乗法単位元を表す必要があります。`usize`・`u32`・`i32`・`i64`・`i128`・ACL の modint などに対応します。整数の和・積・作用の合成は中間値も型の範囲内で使用してください。要素数の `usize` から `T` への変換に失敗すると panic します（modint は法で剰余を取ります）。
-- 各 MapMonoid 演算は `O(1)`（`T` の演算を定数時間とする）。セグメント木の区間更新・区間取得は `O(log n)` です。
+- 和の型 `T` は `Clone + Default + TryFrom<usize> + Add<Output = T> + Mul<Output = T>` を満たす半環を想定します。`Default` は 0、`usize` から変換した 1 は乗法単位元を表す必要があります。`usize`・`u32`・`i32`・`i64`・`i128`・ACL の modint などに対応します。整数の和・積・作用の合成は中間値も型の範囲内で使用してください。要素数の `usize` から `T` への変換に失敗すると panic します（modint は法で剰余を取ります）。
+- 葉の生成と各 Monoid・MapMonoid 演算は時間・追加空間ともに `O(1)` です。ACL の遅延セグメント木は構築時間・保持空間が `O(n)`、区間更新・区間取得が `O(log(n + 1))` 時間、全体の取得が `O(1)` 時間です。
 
 ### IntervalSet
 
-`intervalset` モジュールの `IntervalSet<T = i64>` は、`T: Copy + Ord` を端点とする半開区間 `[l, r)` の集合を `BTreeSet` で管理します。`IntervalSet::<usize>::new()` や `IntervalSet::<i128>::new()` のように型を指定できます。重なる区間や隣接する区間は自動で結合します。
+`intervalset` モジュールの `IntervalSet<T = i64>` は、`T: Clone + Ord` を端点とする半開区間 `[l, r)` の集合を `BTreeMap` で管理します。`IntervalSet::<usize>::new()` や `IntervalSet::<i128>::new()` のように型を指定できます。重なる区間や隣接する区間は自動で結合します。
 
 ```rust
 use cp_data_structure::intervalset::IntervalSet;
@@ -237,7 +239,7 @@ assert!(!set.contains(3));
 
 空区間の追加・削除は何も変更せず、`l > r` は panic します。端点に数値型の最小値・最大値も使えますが、右端を含まないためその型の最大値自体を覆うことはできません。端点の加減算や番兵値は使わず、独自の順序型も使用できます。重複追加は登録数を増やさず、削除は指定範囲を集合から取り除きます。
 
-区間数を `n`、操作で影響する区間数を `k` として、追加・削除は `O((k + 1) log(n + 1))`、包含判定は `O(log(n + 1))`、区間数・空判定は `O(1)`、全区間の列挙は `O(n)` です。保持空間は `O(n)` です。
+区間数を `n`、操作で影響する区間数を `k` として、追加・削除は `O((k + 1) log(n + 1))`、包含判定は `O(log(n + 1))`、空集合の作成・区間数・空判定は `O(1)`、全区間の列挙・全消去は `O(n)` です。保持空間は `O(n)` で、更新中に一時的に保持する端点は `O(1)` 個です。
 
 ### BinaryTrie
 
@@ -270,7 +272,7 @@ assert_eq!(trie.count(5), 1);
 | `len()` / `is_empty()` | 重複込みの要素数 / 空判定 |
 | `clear()` | 全要素と内部ノードを削除 |
 
-`min_xor` / `max_xor` が返すのは XOR の計算結果です。探索・挿入・削除は `O(64)`、要素数・空判定は `O(1)` です。削除済みの経路は再利用のため保持するため、空間は過去に挿入した異なる値の数を `D` として `O(1 + 64D)` です。`clear()` で内部ノードを解放できます。
+`min_xor` / `max_xor` が返すのは XOR の計算結果です。探索・挿入・削除は `O(64)` 時間です（挿入はならし）。検索・削除の作業空間は `O(1)` です。空の構築・要素数・空判定・全消去は `O(1)` 時間です（連続領域の確保・解放を 1 操作とします）。削除済みの経路は再利用のため保持するため、空間は過去に挿入した異なる値の数を `D` として `O(1 + 64D)` です。`clear()` で内部ノードを解放できます。
 
 ### ArbitraryBinaryTrie
 
@@ -299,10 +301,10 @@ assert!(trie.remove(&large));
 - `count(bits)` / `contains(bits)` は先頭の 0 を無視して登録数・存在を判定します。空スライスと 0 だけの列は数値 0 です。
 - `count_less(bits)` / `count_greater(bits)` は指定値以下 / 以上の個数を返します。どちらも等しい値と重複登録を含みます。時間 `O(L + W)`、追加空間 `O(1)` です。
 - `min_xor(x)` / `max_xor(x)` は XOR の数値としての最小値・最大値を `Option<Vec<bool>>` で返します。空の集合では `None`、結果が 0 なら `Some(vec![])`、それ以外は先頭の 0 を除いた上位ビット順です。登録値より長い検索値も使えます。
-- 入力長を `L`、過去に挿入した値の最大有効ビット幅を `W` として、挿入・削除・検索・XOR 検索は `O(L + W)`、要素数・空判定は `O(1)` です。
+- 入力長を `L`、過去に挿入した値の最大有効ビット幅を `W` として、挿入・削除・検索・XOR 検索は `O(L + W)` 時間です（挿入はならし）。XOR の追加空間は `O(L + W)`、その他の検索・削除は `O(1)` です。空の構築・要素数・空判定・全消去は `O(1)` 時間です（連続領域の確保・解放を 1 操作とします）。
 - 過去に挿入した異なる値の数を `D` として空間は `O(1 + D * W)`。削除済みの経路は保持し、`clear()` で内部ノードとビット幅をリセットします。
 
-### Trie
+### Trie / SequenceTrie
 
 Unicode の `char` 単位で文字列を管理する Trie 木です。重複登録と空文字列に対応し、Unicode の正規化は行いません。
 
@@ -336,13 +338,25 @@ assert_eq!(trie.count("app"), 1);
 | `len()` / `is_empty()` | 重複込みの文字列数 / 空判定 |
 | `clear()` | 全文字列と内部ノードを削除 |
 
-文字列の引数は `&str` です。空の接頭辞はすべての登録文字列に一致し、空の Trie では `starts_with("")` も `false` です。
+`Trie` は `SequenceTrie<str>` の別名で、文字列の引数は `&str` です。`SequenceTrie<[T]>` は `T: Ord + Clone` のスライスを受け取り、同じ API で要素単位の接頭辞・辞書順を扱います。新しい辺を作るときだけ要素を複製します。独自の列型では `cp_data_structure::trie::TrieKey` の `symbols()` で先頭から順に要素を返します。
+
+```rust
+use cp_data_structure::trie::SequenceTrie;
+
+let mut trie = SequenceTrie::<[u16]>::new();
+trie.insert(&[1, 300]);
+trie.insert(&[1, 500]);
+assert_eq!(trie.prefix_count(&[1]), 2);
+assert_eq!(trie.count_less(&[1, 400]), 1);
+```
+
+文字列とスライスのどちらも以下の計算量で、`L` は文字数またはスライスの要素数です。空の接頭辞はすべての登録文字列に一致し、空の Trie では `starts_with("")` も `false` です。
 
 `prefix_counts` は入力を一度たどり、一致する登録がない接頭辞には 0 を返します。空文字列の結果は空のベクタです。文字数を `L`、最大分岐数を `B` として、時間は `O(1 + L log(B + 2))`、長さ `L` の戻り値を除く追加空間は `O(1)` です。
 
 `count_less` / `count_greater` の比較順序は Rust の `str` の辞書順と同じです。空文字列は最小で、接頭辞はそれを延長した文字列より小さくなります。言語固有の照合や Unicode 正規化は行いません。これらの操作は各経路の分岐を集計するため、時間 `O(1 + L * (B + 1))`、追加空間 `O(1)` です。
 
-文字数を `L`、最大分岐数を `B` として、検索・挿入・削除は `O(L log(B + 1))`、要素数・空判定は `O(1)` です。空間は過去に登録した異なる接頭辞の数に比例します。削除済みの経路は再利用のため保持し、`clear()` で内部ノードを解放できます。
+文字数を `L`、最大分岐数を `B` として、完全一致・接頭辞の検索と挿入・削除は `O(1 + L log(B + 2))` 時間です（挿入はならし）。空の構築・要素数・空判定は `O(1)` 時間です。過去に登録した異なる接頭辞数を `P` とすると、削除後も経路を保持するため、保持空間と `clear()` の時間は `O(1 + P)` です。
 
 ### ImplicitTreap
 
@@ -382,10 +396,12 @@ assert_eq!(treap.into_vec(), vec![0, 3, 20, 1, 4]);
 | `into_vec()` | treap を消費して `Vec<T>` を返す |
 | `clear()` | 空にする |
 
-期待計算量:
+木の高さを `h`、要素数を `n` とします。
 
-- `insert` / `remove` / `get` / `get_mut` / `set` / `reverse`: `O(log n)`
-- `to_vec` / `into_vec`: `O(n)`
+- 空の構築・要素数・空判定は時間・追加空間ともに `O(1)` です。
+- 両端への追加、挿入・削除、参照・更新、区間反転は時間・スタックともに `O(h)` です。操作列が優先度から独立なら高さは期待 `O(log(n + 1))`、最悪 `O(n)` です。
+- iterator・`Vec` からの構築は挿入を繰り返すため期待 `O(n log(n + 1))`、最悪 `O(n²)` 時間です。`extend` で `m` 個追加すると期待 `O(m log(n + m + 1))` 時間です。
+- 保持空間は `O(n)` です。`to_vec`・`into_vec`・複製・全消去は `O(n)` 時間、スタックは `O(h)`、ベクタや複製の結果は `O(n)` 空間です。
 
 注意:
 
@@ -480,7 +496,8 @@ assert!(suffix.is_empty());
 - `new` / `len` / `is_empty` / `all_prod` / `reverse_all`: `O(1)`
 - 挿入・削除・参照・更新・区間積・区間作用・区間反転・`split_off`: 期待 `O(log n)`
 - `append`: 2 つの列の合計長を `n` として期待 `O(log n)`
-- iterator または `Vec` からの構築、`to_vec` / `into_vec` / `clone` / `clear`: `O(n)`
+- iterator または `Vec` からの構築、`to_vec` / `into_vec` / `clone` / `clear` は `O(n)` 時間です。`extend` は末尾追加を繰り返すため、`m` 個の追加で期待 `O(m log(n + m + 1))` 時間です。
+- 保持空間、構築時の追加空間、ベクタ・複製の結果は `O(n)` です。再帰スタックは木の高さに比例し、期待 `O(log(n + 1))`、最悪 `O(n)` です。
 
 注意:
 
@@ -490,7 +507,7 @@ assert!(suffix.is_empty());
 - 範囲外の `get` / `remove` は `None`、`set` は `false` を返します。
 - `get` / `fold` / `prod` / `to_vec` は遅延操作を伝播することがあるため `&mut self` を取ります。
 - `new()` は固定 seed を使うため、同じ操作列に対する木の形は再現可能です。期待計算量は擬似乱数列と操作列が独立であることを仮定します。
-- 計算量は乱択による期待値であり、木が偏った場合の最悪計算量は `O(n)` です。
+- 木が偏った場合、通常は対数時間の単一操作に最悪 `O(n)` 時間かかります。
 
 ### WeightedDsu
 
@@ -523,9 +540,9 @@ assert_eq!(dsu.diff(0, 3), None);
 | `merge(x, y, w)` | `weight(y) = weight(x) + w` として併合 |
 | `size(x)` | `x` を含む集合のサイズ |
 
-計算量: ならし `O(alpha(n))`
+初期化は時間・保持空間ともに `O(n)` です。その他の各操作はならし `O(α(n))` 時間、経路圧縮に使うスタックは最悪 `O(log(n + 1))` です。
 
-型 `T` は `Copy + Default + Add + Sub + Neg` を満たす必要があります。
+型 `T` は `Clone + Default + Add + Sub + Neg` を満たし、加法について可換群をなし、`Default` が 0 を表す必要があります。中間値も型の範囲内で使用してください。
 
 ## Graph
 
@@ -584,7 +601,7 @@ assert_eq!(graph.next(0), 1);
 - 各サイクルは最小の頂点番号から辺の向きに並び、末尾に始点を重複させません。サイクル同士は最小頂点番号の昇順です。自己ループは要素 1 個の列になります。
 - `next(vertex)`: 行き先を返します。範囲外の頂点は panic します。
 - `len()` / `is_empty()`: 頂点数 / 空判定。
-- 計算量: 構築・サイクル抽出は時間 `O(n)`、サイクル抽出の追加空間は `O(n)`。各アクセサは `O(1)`。
+- 計算量: 構築は入力を検査するため `O(n)` 時間、入力ベクタをそのまま保持するため作業空間は `O(1)` です。サイクル抽出は時間・追加空間ともに `O(n)`、各アクセサは時間・追加空間ともに `O(1)` です。
 
 ### dijkstra
 
@@ -597,7 +614,7 @@ let graph = vec![vec![(1, 4), (2, 1)], vec![], vec![(1, 2)], vec![]];
 assert_eq!(dijkstra(&graph, 0), vec![0, 3, 1, usize::MAX]);
 ```
 
-- 引数: `graph: &[Vec<(usize, T)>]`, `start: usize`（Vec は `&graph` で渡せます）。`T: DijkstraCost` で、すべての符号付き・符号なしプリミティブ整数型に対応します。コストは非負である必要があります。
+- 引数: `graph: &[Vec<(usize, T)>]`, `start: usize`（Vec は `&graph` で渡せます）。`T: DijkstraCost` で、すべての符号付き・符号なしプリミティブ整数型に対応します。コストは非負である必要があります。独自のコスト型では `DijkstraCost: Clone + Ord` を実装します。
 - 空の辺リストなど型を推論できない場合は `dijkstra::<usize>(&graph, root)` と指定してください。型の指定がない整数リテラルは Rust の通常の推論に従うため、`usize` の距離が必要な場合は入力や型引数に明記してください。
 - 頂点番号は 0 始まり、コストは非負整数です。無向グラフでは両方向の辺を登録してください。
 - 到達不能、または距離が `T::MAX` 以上の場合は `T::MAX` を返します。加算は飽和演算です。
@@ -623,6 +640,7 @@ assert!(n8.contains(&(2, 2)));
 
 - 引数: `(r, c, h, w)`
 - 戻り値: `Vec<(usize, usize)>`
+- 候補が 4 個または 8 個なので、時間・戻り値を含む追加空間はともに `O(1)` です。
 
 ## Math
 
@@ -634,17 +652,18 @@ assert!(n8.contains(&(2, 2)));
 use cp_math::base_conversion::convert_base;
 
 assert_eq!(convert_base("255", 10, 16).unwrap(), "ff");
-assert_eq!(convert_base("ff", 16, 10).unwrap(), "255");
+assert_eq!(convert_base("ff", 16u8, 10usize).unwrap(), "255");
 assert_eq!(convert_base(-10, 10, 2).unwrap(), "-1010");
 ```
 
 - パス: `cp_math::base_conversion::convert_base`
-- 変換元・変換先の基数は `2..=36`
+- 変換元・変換先の基数はそれぞれ `TryInto<u32>` を満たす型で、値は `2..=36` です。
 - 不正な基数や文字がある場合は `Err(&'static str)` を返します。
+- `Display` による文字列化後の入力長を `L` バイト、出力桁数を `D` とすると、反復除算の時間は `O(L(D + 1))`、追加空間は `O(L + D)` です。
 
 ### Combination
 
-`Combination<T = u64>` は階乗と逆階乗を前計算して、素数 mod 上の `nCr`、`nPr`、`nHr` を型 `T` で返します。`T: Copy + TryInto<u128> + TryFrom<u128>` で、`u32`・`usize`・`i64`・`u128` などの整数型に対応します。
+`Combination<T = u64>` は階乗と逆階乗を前計算して、素数 mod 上の `nCr`、`nPr`、`nHr` を型 `T` で返します。`T: Clone + TryInto<u128> + TryFrom<u128>` で、`u32`・`usize`・`i64`・`u128` などの整数型に対応します。
 
 ```rust
 use cp_math::combinations::Combination;
@@ -660,13 +679,13 @@ assert_eq!(comb.fact(5), 120);
 
 - パス: `cp_math::combinations::Combination`
 - `modulo` は Fermat の小定理で逆元を計算するため、素数を指定してください。
-- `new(max_n, modulo)` で `0..=max_n` まで前計算します。`modulo >= 2` かつ `max_n < modulo` が必要です。負の法やこの条件を満たさない入力は panic します。素数判定は行いません。
+- `new(max_n, modulo)` で `0..=max_n` まで前計算します。`modulo >= 2` かつ `max_n < modulo` が必要です。負の法、この条件を満たさない入力、または表の長さが `usize` に収まらない場合は panic します。素数判定は行いません。
 - 例: `Combination::<usize>::new(100, 1_000_000_007)`。法と戻り値は同じ型です。内部では `u128` を使い、積が収まらない場合は繰り返し加算によって桁あふれを避けます。
 
 計算量:
 
 - 前計算: `O(max_n + log modulo)` 回の剰余乗算、空間 `O(max_n)`。
-- 各クエリ: `O(1)` 回の剰余乗算。
+- 各クエリの追加空間は `O(1)`。`fact` / `inv_fact` は `O(1)` 時間、それ以外は `O(1)` 回の剰余乗算。
 - 剰余乗算は積が `u128` に収まる場合 `O(1)`、収まらない場合 `O(log modulo)`。
 
 ### gcd / lcm
@@ -685,20 +704,22 @@ assert_eq!(12usize.lcm(18), 36);
 - パス: `cp_math::numeric::{gcd, lcm, GCD}`
 - 対応型: `u8`, `u16`, `u32`, `u64`, `u128`, `usize`, `i8`, `i16`, `i32`, `i64`, `i128`, `isize`
 
+プリミティブ整数の両関数と同名のトレイトメソッドは、ユークリッドの互除法により時間 `O(1 + log(1 + min(|a|, |b|)))`、追加空間 `O(1)` です。
+
 ### prime_factorize
 
-決定的 Miller-Rabin 素数判定と Pollard's Rho 法を使って、`u64` を高速に素因数分解します。
+決定的 Miller-Rabin 素数判定と Pollard's Rho 法を使って、正の整数を素因数分解します。素因数は入力と同じ整数型で返します。
 
 ```rust
 use cp_math::prime_factorization::prime_factorize;
 
-assert_eq!(prime_factorize(360), vec![(2, 3), (3, 2), (5, 1)]);
+assert_eq!(prime_factorize(360u16), vec![(2u16, 3), (3, 2), (5, 1)]);
 assert_eq!(prime_factorize(1), vec![]);
 ```
 
-- 戻り値: 素数の昇順に並んだ `(素因数, 指数)` の `Vec`
-- 対応範囲: `1..=u64::MAX`（`0` は panic）
-- 素数判定は `u64` 全域で決定的です。
+- `prime_factorize<T>(n: T) -> Vec<(T, u32)>`。素因数は昇順です。
+- `T: TryInto<u64> + TryFrom<u64>`。対応範囲は `1..=u64::MAX` で、範囲外や型変換に失敗する場合は panic します。1 の結果は空です。大きな整数リテラルには `u64` などの型を明示してください。
+- 素数判定は `u64` 全域で決定的で、1 回あたり `O(log n)` 回の剰余演算を行います。重複込みの素因数の個数を `k`、Pollard の ρ 法で多項式を評価した総回数を `R` とすると、全体は GCD とソートを含めて時間 `O((k + R + 1) log(n + 1) + k log(k + 1))`、追加空間 `O(1 + k)` です。`R` は因数と再試行回数に依存します。ρ 法の写像をランダムとみなすと、最小素因数 `p` を見つける評価回数の目安は `O(√p)`、同程度の大きさの 2 素数の積なら `O(n^(1/4))` です。
 
 ### enumerate_primes
 
@@ -707,11 +728,12 @@ assert_eq!(prime_factorize(1), vec![]);
 ```rust
 use cp_math::prime_enumeration::enumerate_primes;
 
-assert_eq!(enumerate_primes(10), vec![2, 3, 5, 7]);
+assert_eq!(enumerate_primes(10u32), vec![2u32, 3, 5, 7]);
 assert_eq!(enumerate_primes(1), vec![]);
 ```
 
-- 戻り値: 指定値以下の素数を昇順に並べた `Vec<usize>`
+- `enumerate_primes<T>(n: T) -> Vec<T>`。上限と同じ整数型で素数を昇順に返します。負数を含む 2 未満の上限では空です。
+- `T: PartialOrd + TryInto<usize> + TryFrom<usize>`。2 を表現できる型を使用してください。篩に必要な長さ `n + 1` が `usize` に収まらない場合や、素数を入力型に戻せない場合は panic します。
 - 計算量: 時間 `O(n log log n)`、空間 `O(n)`
 
 ## Utils
@@ -734,9 +756,11 @@ cp_utils::yes_no_custom!(false, "Possible", "Impossible");
 関数:
 
 - `yes_no(b) -> &'static str`
-- `yes_no_custom(b, yes, no) -> &str`
+- `yes_no_custom<T: ?Sized>(b, yes: &T, no: &T) -> &T`。文字列・スライスなど、選んだ値の参照を返します。`&String` と `&str` を混在させる場合は `yes_no_custom::<str>(b, &label, "No")` と指定できます。両関数とも時間・追加空間は `O(1)` です。
 
 マクロ:
 
 - `yes_no!(b)`: `Yes` または `No` を出力
 - `yes_no_custom!(b, yes, no)`: 指定文字列を出力
+
+固定文字列の `yes_no!` は時間・追加空間ともに `O(1)` です。`yes_no_custom!` で長さ `L` バイトの文字列を表示する時間は `O(L + 1)`、追加空間は `O(1)` です。独自型の表示コストはその `Display` 実装に従います。

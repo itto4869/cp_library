@@ -1,16 +1,36 @@
-pub fn convert_base<T: std::fmt::Display>(num: T, n: u32, m: u32) -> Result<String, &'static str> {
+/// Converts the trimmed, optionally negative digit string displayed by `num`
+/// from radix `n` to radix `m`. Returns lowercase digits or an error for
+/// an empty input, an invalid digit, or a radix outside `2..=36`.
+///
+/// For L input bytes and D output digits, repeated division takes
+/// O(L * (D + 1)) time after formatting and O(L + D) additional space.
+///
+/// ```
+/// use cp_math::base_conversion::convert_base;
+/// assert_eq!(convert_base("ff", 16u8, 10usize), Ok("255".into()));
+/// ```
+pub fn convert_base<T: std::fmt::Display>(
+    num: T,
+    n: impl TryInto<u32>,
+    m: impl TryInto<u32>,
+) -> Result<String, &'static str> {
+    fn radix(value: impl TryInto<u32>) -> Result<u32, &'static str> {
+        value
+            .try_into()
+            .ok()
+            .filter(|v| (2..=36).contains(v))
+            .ok_or("Bases must be between 2 and 36")
+    }
+    let (n, m) = (radix(n)?, radix(m)?);
     let s = num.to_string();
     let s = s.trim();
-    if n < 2 || n > 36 || m < 2 || m > 36 {
-        return Err("Bases must be between 2 and 36");
-    }
     if s.is_empty() {
         return Err("Empty input");
     }
 
     let is_negative = s.starts_with('-');
     let mut s = if is_negative { &s[1..] } else { s };
-    
+
     // Remove leading zeros
     while s.starts_with('0') && s.len() > 1 {
         s = &s[1..];
@@ -66,7 +86,11 @@ mod tests {
         assert_eq!(convert_base("0", 10, 2).unwrap(), "0");
         assert_eq!(convert_base("000", 10, 2).unwrap(), "0");
         assert_eq!(convert_base(0, 16, 2).unwrap(), "0");
-        
+
+        assert_eq!(convert_base("000ff", 16u8, 10usize).as_deref(), Ok("255"));
+        assert!(convert_base("1", -2i32, 10).is_err());
+        assert!(convert_base("1", 2, u128::MAX).is_err());
+
         let large_num = "123456789012345678901234567890";
         assert_eq!(convert_base(large_num, 10, 10).unwrap(), large_num);
     }

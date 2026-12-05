@@ -7,9 +7,12 @@ struct Node {
 /// A multiset of `u64` values stored in a 64-bit binary trie.
 ///
 /// Duplicates are counted separately. Operations take O(64) time, except
-/// `new`, `len`, and `is_empty`, which take O(1). Deleted nodes are retained
+/// `new`, `clear`, `len`, and `is_empty`, which take O(1) assuming a
+/// constant-time allocation or deallocation. Deleted nodes are retained
 /// for reuse along the same paths; space is O(1 + 64D), where D is the number
-/// of distinct values ever inserted. `clear` releases all nodes.
+/// of distinct values ever inserted. Insertion time is amortized over node
+/// allocation. Lookups and removal use O(1) working space. `clear` releases
+/// one flat allocation of nodes with no per-node destructors.
 #[derive(Clone, Debug)]
 pub struct BinaryTrie {
     nodes: Vec<Node>,

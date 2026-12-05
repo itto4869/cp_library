@@ -142,6 +142,17 @@ impl<T> Node<T> {
     }
 }
 
+/// An indexed sequence with lazy reversal and randomized priorities.
+///
+/// Empty construction, `len` and `is_empty` take O(1) time and space.
+/// Push, insert, remove, access, set and range reversal take O(h) time and
+/// stack space for tree height h. For operations independent of the priorities,
+/// h is O(log(n+1)) in expectation and O(n) in the worst case.
+/// Building from n elements by repeated pushes takes expected O(n log(n+1))
+/// time (worst case O(n²)). Extending by m costs expected O(m log(n+m+1)).
+/// The tree holds O(n) nodes. Cloning, vector conversion and clearing take
+/// O(n) time and O(h) stack, plus O(n) output for a clone or vector. Element
+/// clones and drops are assumed to cost O(1).
 #[derive(Clone, Debug)]
 pub struct ImplicitTreap<T> {
     root: Link<T>,
