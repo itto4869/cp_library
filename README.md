@@ -56,7 +56,7 @@ cargo test -p cp_graph
 | `cp_data_structure` | `crates/data_structure` | 累積和、01配列の区間転倒数、遅延セグメント木用 MapMonoid、IntervalSet、Trie 系、treap、RBST、重み付き Union-Find |
 | `cp_graph` | `crates/graph` | ダイクストラ法、トポロジカルソート、Functional Graph、根付き木の親・走査順序 |
 | `cp_grid` | `crates/grid` | 4 近傍・8 近傍 |
-| `cp_math` | `crates/math` | 基数変換、組み合わせ、gcd/lcm、素数列挙、素因数分解 |
+| `cp_math` | `crates/math` | 基数変換、組み合わせ、gcd/lcm、素数判定、素数列挙、素因数分解 |
 | `cp_utils` | `crates/utils` | Yes/No 出力補助 |
 
 各クレートの `src/lib.rs` から従来のジャンル内の API を公開します。バージョン・edition・最低 Rust バージョン・ライセンスはルートの `[workspace.package]` で共通管理しています。
@@ -705,6 +705,22 @@ assert_eq!(12usize.lcm(18), 36);
 - 対応型: `u8`, `u16`, `u32`, `u64`, `u128`, `usize`, `i8`, `i16`, `i32`, `i64`, `i128`, `isize`
 
 プリミティブ整数の両関数と同名のトレイトメソッドは、ユークリッドの互除法により時間 `O(1 + log(1 + min(|a|, |b|)))`、追加空間 `O(1)` です。
+
+### is_prime
+
+決定的 Miller-Rabin 法で整数が素数かどうかを判定します。
+
+```rust
+use cp_math::primality_test::is_prime;
+
+assert!(is_prime(1_000_000_007u64));
+assert!(!is_prime(91));
+assert!(!is_prime(-7));
+```
+
+- `is_prime<T>(n: T) -> bool` は素数なら `true` を返します。負数・0・1 は `false` です。
+- `T: PartialOrd + TryInto<u64> + TryFrom<u64>`。2 を表現できない型や、2 以上で `u64` に変換できない値を渡すと panic します。
+- `u64` 全域で判定でき、積は `u128` で計算します。時間は `n >= 2` で `O(log n)`、それ以外で `O(1)`、追加空間は `O(1)` です。
 
 ### prime_factorize
 

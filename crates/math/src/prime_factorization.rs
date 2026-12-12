@@ -1,5 +1,7 @@
 //! Fast prime factorization for 64-bit unsigned integers.
 
+use crate::primality_test::{SMALL_PRIMES, is_prime, mod_mul};
+
 /// Returns the prime factorization of `n` as `(prime, exponent)` pairs.
 ///
 /// The prime factors are sorted in ascending order. This implementation uses
@@ -67,47 +69,9 @@ fn collect_prime_factors(n: u64, factors: &mut Vec<u64>) {
     collect_prime_factors(n / divisor, factors);
 }
 
-fn is_prime(n: u64) -> bool {
-    const SMALL_PRIMES: [u64; 12] = [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37];
-
-    if n < 2 {
-        return false;
-    }
-    for prime in SMALL_PRIMES {
-        if n % prime == 0 {
-            return n == prime;
-        }
-    }
-
-    let exponent_of_two = (n - 1).trailing_zeros();
-    let odd_part = (n - 1) >> exponent_of_two;
-
-    // These bases make Miller-Rabin deterministic for every 64-bit integer.
-    const BASES: [u64; 7] = [2, 325, 9_375, 28_178, 450_775, 9_780_504, 1_795_265_022];
-    'next_base: for base in BASES {
-        let base = base % n;
-        if base == 0 {
-            continue;
-        }
-
-        let mut value = mod_pow(base, odd_part, n);
-        if value == 1 || value == n - 1 {
-            continue;
-        }
-        for _ in 1..exponent_of_two {
-            value = mod_mul(value, value, n);
-            if value == n - 1 {
-                continue 'next_base;
-            }
-        }
-        return false;
-    }
-    true
-}
-
 fn pollard_rho(n: u64) -> u64 {
-    for prime in [2, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37] {
-        if n % prime == 0 {
+    for prime in SMALL_PRIMES {
+        if n.is_multiple_of(prime) {
             return prime;
         }
     }
@@ -163,22 +127,6 @@ fn pollard_rho(n: u64) -> u64 {
 
 fn polynomial(value: u64, constant: u64, modulo: u64) -> u64 {
     ((value as u128 * value as u128 + constant as u128) % modulo as u128) as u64
-}
-
-fn mod_mul(lhs: u64, rhs: u64, modulo: u64) -> u64 {
-    (lhs as u128 * rhs as u128 % modulo as u128) as u64
-}
-
-fn mod_pow(mut base: u64, mut exponent: u64, modulo: u64) -> u64 {
-    let mut result = 1u64;
-    while exponent > 0 {
-        if exponent & 1 == 1 {
-            result = mod_mul(result, base, modulo);
-        }
-        base = mod_mul(base, base, modulo);
-        exponent >>= 1;
-    }
-    result
 }
 
 fn gcd_u64(mut lhs: u64, mut rhs: u64) -> u64 {
